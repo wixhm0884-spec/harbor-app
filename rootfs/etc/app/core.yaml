@@ -44,8 +44,8 @@ proxies:
     type: http
     server: __UR_HOST__
     port: __UR_PORT__
-    username: __UR_TOKEN__
-    password: ""
+    tls: true
+    skip-cert-verify: false
 proxy-providers:
   jp:
     type: file
