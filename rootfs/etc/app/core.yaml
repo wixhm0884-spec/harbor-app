@@ -29,6 +29,23 @@ listeners:
     users:
       - username: u
         uuid: "__UUID__"
+  - name: in-ur
+    type: vless
+    port: 18104
+    listen: 127.0.0.1
+    udp: true
+    allow-insecure: true
+    ws-path: "/ch/ur"
+    users:
+      - username: u
+        uuid: "__UUID__"
+proxies:
+  - name: UR-JP
+    type: http
+    server: __UR_HOST__
+    port: __UR_PORT__
+    username: __UR_TOKEN__
+    password: ""
 proxy-providers:
   jp:
     type: file
@@ -64,4 +81,5 @@ proxy-groups:
 rules:
   - IN-NAME,in-jp,HOME-JP
   - IN-NAME,in-us,HOME-US
+  - IN-NAME,in-ur,UR-JP
   - MATCH,REJECT
