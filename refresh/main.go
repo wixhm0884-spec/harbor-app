@@ -418,6 +418,30 @@ func reload(cc string) error {
 	return nil
 }
 
+// residentialOnly returns set of IPs that are NOT datacenter/hosting per ip-api.
+// On lookup failure returns nil (caller keeps candidates, except hard excludes).
+func residentialOnly(ips []string) map[string]bool {
+	hard := func(ip string) bool { return strings.HasPrefix(ip, "219.100.37.") }
+	out := map[string]bool{}
+	for i := 0; i < len(ips); i += 100 {
+		end := i + 100
+		if end > len(ips) { end = len(ips) }
+		type q struct { Query string `json:"query"`; Fields string `json:"fields"` }
+		var qs []q
+		for _, ip := range ips[i:end] { qs = append(qs, q{ip, "query,hosting"}) }
+		body, _ := json.Marshal(qs)
+		req, _ := http.NewRequest("POST", "http://ip-api.com/batch", bytes.NewReader(body))
+		req.Header.Set("Content-Type", "application/json")
+		resp, err := (&http.Client{Timeout: 20 * time.Second}).Do(req)
+		if err != nil { log.Printf("residential check warn: %v", err); return nil }
+		var rs []struct { Query string `json:"query"`; Hosting bool `json:"hosting"` }
+		json.NewDecoder(resp.Body).Decode(&rs)
+		resp.Body.Close()
+		for _, r := range rs { if !r.Hosting && !hard(r.Query) { out[r.Query] = true } }
+	}
+	return out
+}
+
 func refreshOnce() {
 	want := map[string]bool{}
 	for _, cc := range country {
@@ -449,7 +473,11 @@ func refreshOnce() {
 		}
 		var entries []string
 		used := map[string]bool{}
+		var oldIPs []string
+		for _, n := range order { oldIPs = append(oldIPs, serverOf(old[n])) }
+		resOK := residentialOnly(oldIPs)
 		for _, n := range order {
+			if resOK != nil && !resOK[serverOf(old[n])] { continue }
 			if alive[n] && len(entries) < maxN {
 				entries = append(entries, old[n])
 				used[serverOf(old[n])] = true
@@ -485,6 +513,13 @@ func refreshOnce() {
 			}
 			wg.Wait()
 			sort.Slice(okList, func(i, j int) bool { return okList[i].Speed > okList[j].Speed })
+			var candIPs []string
+			for _, c := range okList { candIPs = append(candIPs, c.Server) }
+			if ok := residentialOnly(candIPs); ok != nil {
+				var f []cand
+				for _, c := range okList { if ok[c.Server] { f = append(f, c) } }
+				okList = f
+			}
 			for _, c := range okList {
 				if len(entries) >= maxN {
 					break
@@ -531,7 +566,11 @@ func refreshOnce() {
 				}
 				return mReach[i].LastSeen > mReach[j].LastSeen
 			})
+			var mIPs []string
+			for _, m := range mReach { mIPs = append(mIPs, m.Server) }
+			mOK := residentialOnly(mIPs)
 			for _, m := range mReach {
+				if mOK != nil && !mOK[m.Server] { continue }
 				if len(entries) >= maxN {
 					break
 				}
